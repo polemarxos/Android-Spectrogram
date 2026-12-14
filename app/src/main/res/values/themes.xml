@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Spectrogram" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0E1116</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="ic_bg">#FF101521</color>
+</resources>
