@@ -27,16 +27,16 @@ object Files {
 
     fun stamp(): String = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
 
-    /** Saves into Music/Spectrogram (audio) or Pictures/Spectrogram (images). Returns the new item's Uri. */
+    /** Where every saved file goes (sounds, recordings and pictures), as shown to the user. */
+    const val SAVE_FOLDER = "Download/Spectrogram"
+
+    /** Saves into Download/Spectrogram. Returns the new item's Uri. */
     fun save(context: Context, name: String, mime: String, write: (OutputStream) -> Unit): Uri {
-        val audio = mime.startsWith("audio/")
-        val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH,
-                (if (audio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_PICTURES) + "/Spectrogram")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Spectrogram")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val cr = context.contentResolver

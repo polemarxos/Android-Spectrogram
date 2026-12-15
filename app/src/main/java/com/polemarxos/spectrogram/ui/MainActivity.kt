@@ -126,7 +126,7 @@ private fun AboutDialog(vm: AppViewModel, onClose: () -> Unit) {
                 SwitchRow("Check for updates at start", null, vm.checkUpdates) { vm.setCheckUpdatesOption(it) }
                 TextButton(onClick = { vm.checkForUpdate(manual = true) }) { Text("Check for updates now") }
                 TextButton(onClick = { uri.openUri("https://github.com/${Updater.REPO}") }) { Text("github.com/${Updater.REPO}") }
-                Text("Files are saved in Music/Spectrogram and Pictures/Spectrogram.", style = MaterialTheme.typography.bodySmall)
+                Text("Sounds, recordings and pictures are saved in ${com.polemarxos.spectrogram.audio.Files.SAVE_FOLDER}.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },

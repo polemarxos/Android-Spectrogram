@@ -1,5 +1,8 @@
 # Changes
 
+## 1.1.0
+- Everything the app saves (recordings, sounds and spectrogram pictures) now goes to Download/Spectrogram instead of Music and Pictures. Files saved before stay where they are.
+
 ## 1.0.1
 - Fixed: Save WAV could write an empty file.
 - Fixed: messages such as "Saved to Music/Spectrogram/…" never appeared, so saving looked like it did nothing.

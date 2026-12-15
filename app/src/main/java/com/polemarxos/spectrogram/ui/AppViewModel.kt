@@ -106,7 +106,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val name = "Recording_${Files.stamp()}.wav"
             withContext(Dispatchers.IO) { Files.save(ctx, name, Files.WAV_MIME) { out -> wav.inputStream().use { it.copyTo(out) } } }
-            say("Saved to Music/Spectrogram/$name")
+            say("Saved to ${Files.SAVE_FOLDER}/$name")
         } catch (e: Exception) {
             say("Could not save the recording: ${e.message}")
         }
@@ -213,7 +213,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val name = "${baseName()}_${Files.stamp()}.wav"
                 withContext(Dispatchers.IO) { Files.save(ctx, name, Files.WAV_MIME) { Wav.write(it, s.samples, s.sampleRate) } }
-                say("Saved to Music/Spectrogram/$name")
+                say("Saved to ${Files.SAVE_FOLDER}/$name")
             } catch (e: Exception) { say("Could not save: ${e.message}") }
         }
     }
@@ -326,7 +326,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val name = "${picName()}_spectrogram_${Files.stamp()}.png"
                 withContext(Dispatchers.IO) { Files.save(ctx, name, "image/png") { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-                say("Saved to Pictures/Spectrogram/$name")
+                say("Saved to ${Files.SAVE_FOLDER}/$name")
             } catch (e: Exception) { say("Could not save: ${e.message}") }
         }
     }
