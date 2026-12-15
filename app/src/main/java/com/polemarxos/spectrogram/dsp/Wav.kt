@@ -19,6 +19,7 @@ object Wav {
             buf.putShort(toPcm16(s))
         }
         out.write(buf.array(), 0, buf.position())
+        out.flush() // callers may pass a buffered stream and close only the stream under it
     }
 
     fun toPcm16(s: Float): Short = (s * 32767f).let { Math.round(it).coerceIn(-32768, 32767) }.toShort()

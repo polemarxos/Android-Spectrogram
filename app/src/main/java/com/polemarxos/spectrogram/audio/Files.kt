@@ -22,6 +22,9 @@ import java.util.Locale
 
 /** Saving to the phone's Music / Pictures folders, sharing, and loading pictures. */
 object Files {
+    /** The MIME type Android's media store knows WAV files by. */
+    const val WAV_MIME = "audio/x-wav"
+
     fun stamp(): String = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
 
     /** Saves into Music/Spectrogram (audio) or Pictures/Spectrogram (images). Returns the new item's Uri. */
@@ -51,7 +54,9 @@ object Files {
     /** Writes a temp file in the cache and opens the Android share sheet for it. */
     fun share(context: Context, name: String, mime: String, write: (OutputStream) -> Unit) {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        // Keep recent files: the app the user shared to may still be reading them.
+        val old = System.currentTimeMillis() - 60 * 60 * 1000L
+        dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
         val f = File(dir, name)
         f.outputStream().use(write)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)

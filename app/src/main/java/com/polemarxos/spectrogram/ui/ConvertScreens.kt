@@ -156,7 +156,10 @@ fun ImageToSoundScreen(vm: AppViewModel) {
             FilledTonalButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                 IconLabel(Icons.Filled.PhotoLibrary, "Gallery")
             }
-            FilledTonalButton(onClick = { Files.cameraTarget(context).also { cameraUri = it; camera.launch(it) } }) {
+            FilledTonalButton(onClick = {
+                try { Files.cameraTarget(context).also { cameraUri = it; camera.launch(it) } }
+                catch (_: android.content.ActivityNotFoundException) { vm.say("No camera app was found on this phone.") }
+            }) {
                 IconLabel(Icons.Filled.PhotoCamera, "Camera")
             }
             FilledTonalButton(onClick = { askText = true }) { IconLabel(Icons.Filled.TextFields, "Text") }
@@ -216,7 +219,7 @@ private fun TextDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Text to sound") },
         text = {
-            OutlinedTextField(text, { text = it }, label = { Text("Text") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(text, { text = it.take(200) }, label = { Text("Text") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
         },
         confirmButton = { TextButton(onClick = { onOk(text) }, enabled = text.isNotBlank()) { Text("Make picture") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -248,7 +251,10 @@ fun SoundToImageScreen(vm: AppViewModel) {
         }
         Progress(vm.stiBusy, vm.stiProgress, if (vm.sound == null) "Opening the sound…" else "Drawing…")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { open.launch(arrayOf("audio/*", "video/*", "application/ogg")) }) { IconLabel(Icons.Filled.AudioFile, "Open sound") }
+            FilledTonalButton(onClick = {
+                try { open.launch(arrayOf("audio/*", "video/*", "application/ogg")) }
+                catch (_: android.content.ActivityNotFoundException) { vm.say("No file picker was found on this phone.") }
+            }) { IconLabel(Icons.Filled.AudioFile, "Open sound") }
             if (vm.lastRecording != null) FilledTonalButton(onClick = { vm.openRecordingInSoundToImage() }) { IconLabel(Icons.Filled.Mic, "Last recording") }
             if (vm.sound != null) {
                 if (playing) Button(onClick = { vm.stopPlayback() }) { IconLabel(Icons.Filled.Stop, "Stop") }

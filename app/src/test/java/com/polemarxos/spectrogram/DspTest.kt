@@ -50,6 +50,15 @@ class DspTest {
         for (i in s.indices) assertEquals(s[i], back.samples[i], 1f / 16000)
     }
 
+    /** 1.0.0 bug: Save WAV wrapped the file in a buffer that was never flushed, so the saved file stayed empty. */
+    @Test fun wavWriteFlushesBufferedStreams() {
+        val target = ByteArrayOutputStream()
+        val s = sine(440.0, 8000, 0.5)
+        Wav.write(target.buffered(), s, 8000) // the buffer itself is never flushed or closed here
+        assertEquals(44 + s.size * 2, target.size())
+        assertNotNull(Wav.read(target.toByteArray()))
+    }
+
     @Test fun wavHeaderSizes() {
         val h = Wav.header(1000, 48000)
         assertEquals(44, h.size)

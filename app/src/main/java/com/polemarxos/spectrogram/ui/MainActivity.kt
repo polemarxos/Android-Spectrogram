@@ -78,11 +78,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(vm: AppViewModel) {
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(vm.message) {
-        val m = vm.message ?: return@LaunchedEffect
-        vm.message = null
-        snack.showSnackbar(m)
-    }
+    LaunchedEffect(Unit) { for (m in vm.messages) snack.showSnackbar(m) }
     LaunchedEffect(Unit) { vm.checkForUpdate(manual = false) }
     var about by remember { mutableStateOf(false) }
 

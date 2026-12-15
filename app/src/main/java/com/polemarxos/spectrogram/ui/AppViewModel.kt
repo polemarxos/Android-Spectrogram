@@ -39,8 +39,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var tab by mutableStateOf(Tab.Live)
-    var message by mutableStateOf<String?>(null)
-    fun say(m: String) { message = m }
+    /** Messages for the snackbar, each shown once, in order. */
+    val messages = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    fun say(m: String) { messages.trySend(m) }
 
     // ---------------- Live ----------------
     val live = LiveEngine(app)
@@ -104,7 +105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveRecording(wav: File) = viewModelScope.launch {
         try {
             val name = "Recording_${Files.stamp()}.wav"
-            withContext(Dispatchers.IO) { Files.save(ctx, name, "audio/wav") { out -> wav.inputStream().use { it.copyTo(out) } } }
+            withContext(Dispatchers.IO) { Files.save(ctx, name, Files.WAV_MIME) { out -> wav.inputStream().use { it.copyTo(out) } } }
             say("Saved to Music/Spectrogram/$name")
         } catch (e: Exception) {
             say("Could not save the recording: ${e.message}")
@@ -211,7 +212,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val name = "${baseName()}_${Files.stamp()}.wav"
-                withContext(Dispatchers.IO) { Files.save(ctx, name, "audio/wav") { Wav.write(it.buffered(), s.samples, s.sampleRate); } }
+                withContext(Dispatchers.IO) { Files.save(ctx, name, Files.WAV_MIME) { Wav.write(it, s.samples, s.sampleRate) } }
                 say("Saved to Music/Spectrogram/$name")
             } catch (e: Exception) { say("Could not save: ${e.message}") }
         }
@@ -222,7 +223,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    Files.share(ctx, "${baseName()}.wav", "audio/wav") { out -> out.buffered().let { Wav.write(it, s.samples, s.sampleRate); it.flush() } }
+                    Files.share(ctx, "${baseName()}.wav", Files.WAV_MIME) { Wav.write(it, s.samples, s.sampleRate) }
                 }
             } catch (e: Exception) { say("Could not share: ${e.message}") }
         }
