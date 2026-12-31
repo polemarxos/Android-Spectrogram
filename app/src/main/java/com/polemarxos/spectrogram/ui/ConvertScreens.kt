@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
@@ -141,6 +144,9 @@ fun ImageToSoundScreen(vm: AppViewModel) {
         if (ok && u != null) vm.loadImage(u, "Photo_${Files.stamp()}.jpg")
     }
     var askText by remember { mutableStateOf(false) }
+    val song = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.pickSongToHide(uri, displayName(context, uri, "Song"))
+    }
     val o = vm.itsOptions
     val upToDate = vm.generated != null && vm.generatedFor == o
     val playing = vm.playingWhat == Tab.ImageToSound
@@ -182,6 +188,17 @@ fun ImageToSoundScreen(vm: AppViewModel) {
                     OutlinedButton(onClick = { vm.saveGenerated() }) { IconLabel(Icons.Filled.Save, "Save WAV") }
                     OutlinedButton(onClick = { vm.shareGenerated() }) { IconLabel(Icons.Filled.Share, "Share") }
                     OutlinedButton(onClick = { vm.showGeneratedSpectrogram() }) { IconLabel(Icons.AutoMirrored.Filled.ArrowForward, "See its spectrogram") }
+                    OutlinedButton(onClick = {
+                        try { song.launch(arrayOf("audio/*", "application/ogg")) }
+                        catch (_: android.content.ActivityNotFoundException) { vm.say("No file picker was found on this phone.") }
+                    }) { IconLabel(Icons.Filled.MusicNote, "Hide in song") }
+                }
+                vm.hiddenIn?.let { name ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("The picture is hidden in “$name”.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary)
+                        TextButton(onClick = { vm.makeSound(thenPlay = false) }) { Text("Picture only") }
+                    }
                 }
                 if (!upToDate) Text("Settings changed: press Make sound to hear them.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary)
@@ -189,9 +206,10 @@ fun ImageToSoundScreen(vm: AppViewModel) {
         }
 
         Section("Sound") {
+            Choice("Sample rate", RATES, o.sampleRate, { "${it / 1000.0} kHz".replace(".0 ", " ") }) { vm.updateIts(o.copy(sampleRate = it)) }
             StepSlider("Duration", listOf(1.0, 2.0, 3.0, 5.0, 8.0, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0, 180.0, 300.0, 600.0),
                 o.seconds, ::secondsText) { vm.updateIts(o.copy(seconds = it)) }
-            FrequencyRange("Frequencies", o.minHz, o.maxHz, max = 20000.0) { lo, hi -> vm.updateIts(o.copy(minHz = lo, maxHz = hi)) }
+            FrequencyRange("Frequencies", o.minHz, o.maxHz, max = minOf(20000.0, o.sampleRate / 2.0 - 100)) { lo, hi -> vm.updateIts(o.copy(minHz = lo, maxHz = hi)) }
             Choice("Frequency scale", FreqScale.entries, o.scale, { if (it == FreqScale.Log) "Musical (log)" else "Linear" }) {
                 vm.updateIts(o.copy(scale = it))
             }
@@ -204,24 +222,73 @@ fun ImageToSoundScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    if (askText) TextDialog(onDismiss = { askText = false }) { t ->
+    vm.hideSong?.let { (s, name) -> HideDialog(vm, s.seconds, name) }
+
+    if (askText) TextDialog(onDismiss = { askText = false }) { t, font, size, bold, italic ->
         askText = false
-        vm.setImage(Files.textBitmap(t), t.take(20).ifBlank { "Text" } + ".png")
+        vm.setImage(Files.textBitmap(t, font, size, bold, italic), t.take(20).ifBlank { "Text" } + ".png")
         // White text on black is ready to play; make sure Invert is off for it.
         if (vm.itsOptions.invert) vm.updateIts(vm.itsOptions.copy(invert = false))
     }
 }
 
+/** Choices for hiding the picture in a song (same as the Windows app). */
 @Composable
-private fun TextDialog(onDismiss: () -> Unit, onOk: (String) -> Unit) {
+private fun HideDialog(vm: AppViewModel, songSec: Double, name: String) {
+    val picSec = vm.generated?.seconds ?: 0.0
+    val differs = kotlin.math.abs(songSec - picSec) > 0.5
+    var stretch by remember { mutableStateOf(differs) }
+    var level by remember { mutableFloatStateOf(35f) }
+    AlertDialog(
+        onDismissRequest = { vm.cancelHide() },
+        title = { Text("Hide in song") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("“$name” is ${secondsText(songSec.roundToInt().toDouble())} long and the picture sound is ${secondsText(picSec.roundToInt().toDouble())}.")
+                if (differs) {
+                    for (opt in listOf(true, false)) Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { stretch = opt }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = stretch == opt, onClick = { stretch = opt })
+                        Text(if (opt) "Stretch the picture over the whole song" else "Keep the picture length and loop or cut the song")
+                    }
+                    if (stretch && songSec > com.polemarxos.spectrogram.dsp.Converters.MAX_SECONDS)
+                        Text("The picture sound is limited to 10 minutes, so only the first 10 minutes of the song are used.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+                LabelRow("Loudness of the picture", "${level.roundToInt()} %")
+                androidx.compose.material3.Slider(level, { level = it }, valueRange = 1f..100f)
+                Text("Lower is harder to hear, but also fainter in a spectrogram.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.hideInSong(differs && stretch, level.roundToInt()) }) { Text("Hide") } },
+        dismissButton = { TextButton(onClick = { vm.cancelHide() }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TextDialog(onDismiss: () -> Unit, onOk: (String, String, Float, Boolean, Boolean) -> Unit) {
     var text by remember { mutableStateOf("") }
+    var font by remember { mutableStateOf(Files.FONTS[0].second) }
+    var size by remember { mutableFloatStateOf(120f) }
+    var bold by remember { mutableStateOf(true) }
+    var italic by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Text to sound") },
         text = {
-            OutlinedTextField(text, { text = it.take(200) }, label = { Text("Text") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it.take(200) }, label = { Text("Text") }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                Choice("Font", Files.FONTS.map { it.second }, font, { f -> Files.FONTS.first { it.second == f }.first }) { font = it }
+                LabelRow("Size", "${size.roundToInt()} px")
+                androidx.compose.material3.Slider(size, { size = it }, valueRange = 32f..300f)
+                SwitchRow("Bold", null, bold) { bold = it }
+                SwitchRow("Italic", null, italic) { italic = it }
+            }
         },
-        confirmButton = { TextButton(onClick = { onOk(text) }, enabled = text.isNotBlank()) { Text("Make picture") } },
+        confirmButton = { TextButton(onClick = { onOk(text, font, size, bold, italic) }, enabled = text.isNotBlank()) { Text("Make picture") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -265,6 +332,7 @@ fun SoundToImageScreen(vm: AppViewModel) {
             OutlinedButton(onClick = { vm.saveSpectrogram() }) { IconLabel(Icons.Filled.Save, "Save PNG") }
             OutlinedButton(onClick = { vm.shareSpectrogram() }) { IconLabel(Icons.Filled.Share, "Share") }
             OutlinedButton(onClick = { vm.spectrogramToImageToSound() }) { IconLabel(Icons.AutoMirrored.Filled.ArrowForward, "Turn into sound") }
+            OutlinedButton(onClick = { vm.editorFromSound() }) { IconLabel(Icons.Filled.Brush, "Edit") }
         }
 
         Section("Picture") {
@@ -283,6 +351,12 @@ fun SoundToImageScreen(vm: AppViewModel) {
             SwitchRow("Colour (RGB)", "Reads a colour picture made with Colour (RGB) in Image → Sound.", o.colorMode) {
                 vm.updateSti(o.copy(colorMode = it))
             }
+        }
+        Section("Saving and sharing") {
+            SwitchRow("Axes and legend", "Adds frequency and time axes and a colour legend around the picture.", vm.saveAxes) {
+                vm.setSaveFormat(it, vm.saveJpeg)
+            }
+            Choice("Format", listOf(false, true), vm.saveJpeg, { if (it) "JPEG" else "PNG" }) { vm.setSaveFormat(vm.saveAxes, it) }
         }
     }
 }

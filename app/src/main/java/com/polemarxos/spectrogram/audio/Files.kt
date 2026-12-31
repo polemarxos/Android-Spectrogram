@@ -31,12 +31,12 @@ object Files {
     const val SAVE_FOLDER = "Download/Spectrogram"
 
     /** Saves into Download/Spectrogram. Returns the new item's Uri. */
-    fun save(context: Context, name: String, mime: String, write: (OutputStream) -> Unit): Uri {
+    fun save(context: Context, name: String, mime: String, subFolder: String? = null, write: (OutputStream) -> Unit): Uri {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Spectrogram")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Spectrogram" + (subFolder?.let { "/$it" } ?: ""))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val cr = context.contentResolver
@@ -83,20 +83,27 @@ object Files {
         }.copy(Bitmap.Config.ARGB_8888, false)
     }
 
-    /** White text on black, ready to turn into sound. */
-    fun textBitmap(text: String): Bitmap {
+    /** Fonts offered for Text → Sound (Android's built-in families). */
+    val FONTS = listOf("Sans" to "sans-serif", "Serif" to "serif", "Mono" to "monospace",
+        "Condensed" to "sans-serif-condensed", "Handwriting" to "cursive", "Casual" to "casual")
+
+    /** White text on black, ready to turn into sound. [sizePx] is the letter height. */
+    fun textBitmap(text: String, family: String = "sans-serif", sizePx: Float = 120f, bold: Boolean = true, italic: Boolean = false): Bitmap {
         val lines = text.trim().ifEmpty { " " }.lines()
+        val style = when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 120f; typeface = Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = sizePx; typeface = Typeface.create(family, style)
+            if (italic && typeface.style and Typeface.ITALIC == 0) textSkewX = -0.25f
         }
         val fm = paint.fontMetrics
         val lineH = (fm.descent - fm.ascent) * 1.05f
-        val w = (lines.maxOf { paint.measureText(it) } + 80).toInt().coerceAtLeast(64)
-        val h = (lineH * lines.size + 60).toInt()
+        val pad = sizePx / 3
+        val w = (lines.maxOf { paint.measureText(it) } + 2 * pad + sizePx * 0.2f).toInt().coerceIn(64, 8192)
+        val h = (lineH * lines.size + pad).toInt().coerceIn(16, 4096)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
-        lines.forEachIndexed { i, l -> c.drawText(l, 40f, 30 - fm.ascent + i * lineH, paint) }
+        lines.forEachIndexed { i, l -> c.drawText(l, pad, pad / 2 - fm.ascent + i * lineH, paint) }
         return bmp
     }
 

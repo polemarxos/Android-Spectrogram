@@ -31,11 +31,14 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -169,7 +172,8 @@ private fun axisTicks(o: LiveOptions): List<Double> {
 private fun LiveSpectrogram(engine: LiveEngine, o: LiveOptions, paused: Boolean) {
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(engine) { while (true) withFrameNanos { tick = engine.frame } }
-    var touchY by remember { mutableStateOf<Float?>(null) }
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    val touchY = touch?.y
     val density = LocalDensity.current
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(220, 255, 255, 255); setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK) }
@@ -184,14 +188,14 @@ private fun LiveSpectrogram(engine: LiveEngine, o: LiveOptions, paused: Boolean)
             Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    touchY = down.position.y
+                    touch = down.position
                     while (true) {
                         val ev = awaitPointerEvent()
                         val p = ev.changes.firstOrNull() ?: break
                         if (!p.pressed) break
-                        touchY = p.position.y
+                        touch = p.position
                     }
-                    touchY = null
+                    touch = null
                 }
             }
         ) {
@@ -237,21 +241,30 @@ private fun LiveSpectrogram(engine: LiveEngine, o: LiveOptions, paused: Boolean)
             Text(if (loud) Notes.name(peakHz) ?: "" else "listening…", color = MaterialTheme.colorScheme.secondary)
             Text("Level ${engine.levelDb.coerceAtLeast(-99.0).roundToInt()} dB", style = MaterialTheme.typography.bodySmall, color = Color(0xFFBBBBBB))
         }
-        TouchReadout(touchY, o, maxHz)
+        TouchReadout(touch, engine, o, maxHz)
     }
 }
 
 /** Frequency under the finger, shown just above the line. */
 @Composable
-private fun TouchReadout(touchY: Float?, o: LiveOptions, maxHz: Double) {
-    touchY ?: return
+private fun TouchReadout(touch: Offset?, engine: LiveEngine, o: LiveOptions, maxHz: Double) {
+    touch ?: return
+    val touchY = touch.y
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val f = Converters.frequencyAt((1 - touchY / heightPx).toDouble().coerceIn(0.0, 1.0), o.minHz, maxHz, o.scale)
+        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val t = (1 - touchY / heightPx).toDouble().coerceIn(0.0, 1.0)
+        val f = Converters.frequencyAt(t, o.minHz, maxHz, o.scale)
+        // Same as the Windows app: frequency, level and how long ago, under the finger.
+        val colsAgo = (((widthPx - touch.x) / widthPx) * LiveEngine.COLUMNS).toInt().coerceIn(0, LiveEngine.COLUMNS - 1)
+        val row = ((touchY / heightPx) * LiveEngine.HEIGHT).toInt().coerceIn(0, LiveEngine.HEIGHT - 1)
+        val db = engine.levelAt(colsAgo, row)
+        val ago = colsAgo / engine.shownOptions.columnsPerSecond.coerceAtLeast(1).toDouble()
+        val level = if (db == null) "quiet" else "${db.roundToInt()} dB"
         val yDp = with(LocalDensity.current) { touchY.toDp() }
         Text(
-            "${Notes.hz(f)}  ${Notes.name(f) ?: ""}".trim(),
-            Modifier.align(Alignment.TopCenter).padding(top = (yDp - 34.dp).coerceAtLeast(0.dp))
+            "${Notes.hz(f)}  ${Notes.name(f) ?: ""}".trim() + "\n$level · " + String.format(java.util.Locale.US, "%.1f s ago", ago),
+            Modifier.align(Alignment.TopCenter).padding(top = (yDp - 56.dp).coerceAtLeast(0.dp))
                 .background(Color(0xDD000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             color = Color.White, fontFamily = FontFamily.Monospace,
         )
@@ -265,6 +278,7 @@ private fun LiveControls(vm: AppViewModel, onSettings: () -> Unit) {
     val err = vm.live.error
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)) {
         if (err != null) Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        InputChoice(vm)
         if (!vm.recording && vm.lastRecording != null) {
             TextButton(onClick = { vm.openRecordingInSoundToImage() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Icon(Icons.Filled.Image, null); Spacer(Modifier.size(6.dp)); Text("Open the recording in Sound → Image")
@@ -287,10 +301,10 @@ private fun LiveControls(vm: AppViewModel, onSettings: () -> Unit) {
                 Text(if (vm.recording) "%d:%02d".format(secs / 60, secs % 60) else "Record",
                     style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
             }
-            Row {
-                FilledTonalIconButton(onClick = { vm.live.clear() }, Modifier.size(48.dp)) { Icon(Icons.Filled.DeleteSweep, "Clear") }
-                Spacer(Modifier.size(8.dp))
-                FilledTonalIconButton(onClick = onSettings, Modifier.size(48.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalIconButton(onClick = { vm.live.clear() }, Modifier.size(44.dp)) { Icon(Icons.Filled.DeleteSweep, "Clear") }
+                FilledTonalIconButton(onClick = { vm.saveLiveImage() }, Modifier.size(44.dp)) { Icon(Icons.Filled.Save, "Save image") }
+                FilledTonalIconButton(onClick = onSettings, Modifier.size(44.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors()) { Icon(Icons.Filled.Tune, "Settings") }
             }
         }
@@ -331,4 +345,36 @@ private fun LiveSettingsSheet(vm: AppViewModel, onClose: () -> Unit) {
             SwitchRow("Raw microphone", "Turns off the phone's noise filtering when it allows it, for a truer picture.", vm.rawMic) { vm.setRawMicOption(it) }
         }
     }
+}
+
+/** Microphone or phone sound (what other apps are playing), like the Windows app's input source. */
+@Composable
+private fun InputChoice(vm: AppViewModel) {
+    val context = LocalContext.current
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == android.app.Activity.RESULT_OK && data != null) vm.phoneSoundAllowed(r.resultCode, data)
+    }
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // The notification is only shown when allowed; listening works either way.
+        capture.launch(context.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        FilterChip(selected = !vm.phoneSound, onClick = { vm.useMicrophone() }, label = { Text("Microphone") },
+            leadingIcon = { Icon(Icons.Filled.Mic, null, Modifier.size(18.dp)) })
+        FilterChip(selected = vm.phoneSound, onClick = {
+            if (vm.phoneSound) return@FilterChip
+            val needAsk = android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            try {
+                if (needAsk) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else capture.launch(context.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+            } catch (_: android.content.ActivityNotFoundException) {
+                vm.say("This phone does not allow listening to its sound.")
+            }
+        }, label = { Text("Phone sound") }, leadingIcon = { Icon(Icons.Filled.PhoneAndroid, null, Modifier.size(18.dp)) })
+    }
+    if (vm.phoneSound) Text("Shows what other apps play. Some apps (calls, some music apps) do not allow it.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
 }

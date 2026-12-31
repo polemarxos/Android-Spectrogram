@@ -112,6 +112,46 @@ class Screens {
         vm.spectrogram = Files.toBitmap(Converters.soundToImage(snd, o))
     }
 
+    private fun smileySound(): Sound {
+        val io = ImageToSoundOptions(seconds = 8.0, sampleRate = 44100, minHz = 200.0, maxHz = 12000.0, rows = 128, colorMode = false)
+        return Sound(Converters.imageToSound(Files.picture(sample(), 300, 128), io), 44100)
+    }
+
+    private fun editor(vm: AppViewModel) {
+        val snd = smileySound()
+        vm.sound = snd; vm.soundName = "Smiley.wav"
+        val o = vm.stiOptions.copy(minHz = 200.0, maxHz = 12000.0, scale = FreqScale.Linear, colorMode = false, decibel = false,
+            colorMap = ColorMap.Grayscale, width = 1024, height = 512)
+        vm.setEditorImage(Files.toBitmap(Converters.soundToImage(snd, o)), "Smiley_edit.png", Triple(o, snd.seconds, 44100))
+        vm.editorBeginStroke()
+        var x = 120f
+        while (x < 900f) { val y = 420f - 300f * kotlin.math.sin((x - 120f) / 780f * PI).toFloat(); vm.editorStroke(x, y, x + 6f, y); x += 6f }
+    }
+
+    private fun batch(vm: AppViewModel) {
+        vm.tab = Tab.Batch
+        vm.batchMode = com.polemarxos.spectrogram.ui.BatchMode.SoundsToImages
+        vm.batchFolderName = "Music/Recordings"
+        vm.batchFolder = android.net.Uri.parse("content://example/tree/primary%3AMusic%2FRecordings")
+    }
+
+    private fun hide(vm: AppViewModel) {
+        imageToSound(vm)
+        vm.hideSong = Sound(FloatArray(44100 * 30), 44100) to "My song.mp3"
+    }
+
+    /** A spectrogram saved with axes and legend (dB and linear). */
+    @Test fun c6_axes() {
+        val snd = smileySound()
+        for ((name, db) in listOf("axes-db" to true, "axes-linear" to false)) {
+            val o = com.polemarxos.spectrogram.dsp.SoundToImageOptions(minHz = 200.0, maxHz = 12000.0, scale = FreqScale.Log,
+                decibel = db, colorMap = ColorMap.Magma, width = 1024, height = 512)
+            val b = com.polemarxos.spectrogram.audio.Axes.compose(Files.toBitmap(Converters.soundToImage(snd, o)), o, snd.seconds)
+            java.io.File("build/review").mkdirs()
+            java.io.FileOutputStream("build/review/$name.png").use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     @Test fun a1_live() = shoot("$storeDir/1.png") { live(it) }
     @Test fun a2_imageToSound() = shoot("$storeDir/2.png") { imageToSound(it) }
     @Test fun a3_soundToImage() = shoot("$storeDir/3.png") { soundToImage(it) }
@@ -121,6 +161,19 @@ class Screens {
     @Test fun b1_live() = shoot("build/layout/live.png", 1.3f) { live(it) }
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     @Test fun b2_imageToSound() = shoot("build/layout/image.png", 1.3f) { imageToSound(it) }
+    // Full-length pages for checking every section
+    @Config(qualifiers = "w360dp-h2000dp-night-xxhdpi")
+    @Test fun c1_imageToSound() = shoot("build/review/image-full.png") { imageToSound(it) }
+    @Config(qualifiers = "w360dp-h2000dp-night-xxhdpi")
+    @Test fun c2_soundToImage() = shoot("build/review/sound-full.png") { soundToImage(it) }
+    @Config(qualifiers = "w360dp-h1300dp-night-xxhdpi")
+    @Test fun c3_editor() = shoot("build/review/editor.png") { editor(it) }
+    @Test fun c4_batch() = shoot("build/review/batch.png") { batch(it) }
+    @Test fun c5_hide() = shoot("build/review/hide.png") { hide(it) }
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    @Test fun b4_editor() = shoot("build/layout/editor.png", 1.3f) { editor(it) }
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    @Test fun b5_batch() = shoot("build/layout/batch.png", 1.3f) { batch(it) }
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     @Test fun b3_soundToImage() = shoot("build/layout/sound.png", 1.3f) { soundToImage(it) }
 }

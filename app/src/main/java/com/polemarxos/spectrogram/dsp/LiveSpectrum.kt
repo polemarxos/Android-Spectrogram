@@ -40,6 +40,8 @@ class LiveSpectrum(val o: LiveOptions, val sampleRate: Int, val height: Int) {
     private val loBin = (o.minHz * n / sampleRate).toInt().coerceIn(1, n / 2)
     private val hiBin = (o.maxHz * n / sampleRate).toInt().coerceIn(loBin, n / 2 - 1)
     val column = IntArray(height)
+    /** Colour index 0..255 of each row of the last column (0 = at or below the floor). */
+    val levels = IntArray(height)
 
     /** Loudest frequency of the last column (Hz) and its level (dBFS). */
     var peakHz = 0.0; private set
@@ -80,7 +82,7 @@ class LiveSpectrum(val o: LiveOptions, val sampleRate: Int, val height: Int) {
         fft.transform(re, im)
         for (k in 0..n / 2) mag[k] = kotlin.math.sqrt(re[k] * re[k] + im[k] * im[k])
         map.sample(mag, rows)
-        for (r in 0 until height) column[r] = palette[levelIndex(rows[r].toDouble())]
+        for (r in 0 until height) { val li = levelIndex(rows[r].toDouble()); levels[r] = li; column[r] = palette[li] }
 
         var best = loBin
         for (k in loBin..hiBin) if (mag[k] > mag[best]) best = k

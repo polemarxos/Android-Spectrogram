@@ -26,6 +26,10 @@ class LiveEngine(private val context: Context) {
     }
 
     val bitmap: Bitmap = Bitmap.createBitmap(COLUMNS, HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF000004.toInt()) }
+    /** Level (0..255) of every pixel of [bitmap], column-major, for the touch read-out. */
+    private val levels = ByteArray(COLUMNS * HEIGHT)
+    /** Settings the columns now on screen were made with (for the read-out). */
+    @Volatile var shownOptions = LiveOptions(); private set
     @Volatile var writeColumn = 0; private set
     @Volatile var sampleRate = 48000; private set
     @Volatile var peakHz = 0.0; private set
@@ -58,13 +62,17 @@ class LiveEngine(private val context: Context) {
     internal fun paintPreview(samples: FloatArray, rate: Int) {
         sampleRate = rate
         val spec = LiveSpectrum(options, rate, HEIGHT)
+        shownOptions = options
         spec.push(samples, samples.size) {
-            bitmap.setPixels(spec.column, 0, 1, writeColumn, 0, 1, HEIGHT)
+            store(spec, writeColumn)
             writeColumn = (writeColumn + 1) % COLUMNS
             peakHz = spec.peakHz; peakDb = spec.peakDb; levelDb = spec.levelDb
             frame++
         }
     }
+
+    /** Phone sound (what other apps play) instead of the microphone; needs [CaptureService.projection]. */
+    @Volatile var phoneSound = false
 
     fun start(rawMic: Boolean) {
         if (running || previewOnly) return
@@ -81,7 +89,34 @@ class LiveEngine(private val context: Context) {
 
     fun clear() {
         bitmap.eraseColor(0xFF000004.toInt())
+        levels.fill(0)
         frame++
+    }
+
+    /** Level in dB at column [colsAgo] columns before the newest one and picture row [row] (0 = top), or null below the floor. */
+    fun levelAt(colsAgo: Int, row: Int): Double? {
+        val col = ((writeColumn - 1 - colsAgo) % COLUMNS + COLUMNS) % COLUMNS
+        val lv = levels[col * HEIGHT + row.coerceIn(0, HEIGHT - 1)].toInt() and 0xff
+        if (lv == 0) return null
+        val o = shownOptions
+        return o.topDb - o.rangeDb + lv / 255.0 * o.rangeDb
+    }
+
+    /** The picture on screen, oldest sound on the left. */
+    fun snapshot(): Bitmap {
+        val wc = writeColumn
+        val out = Bitmap.createBitmap(COLUMNS, HEIGHT, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        val left = COLUMNS - wc
+        c.drawBitmap(bitmap, android.graphics.Rect(wc, 0, COLUMNS, HEIGHT), android.graphics.Rect(0, 0, left, HEIGHT), null)
+        if (wc > 0) c.drawBitmap(bitmap, android.graphics.Rect(0, 0, wc, HEIGHT), android.graphics.Rect(left, 0, COLUMNS, HEIGHT), null)
+        return out
+    }
+
+    private fun store(spec: LiveSpectrum, col: Int) {
+        bitmap.setPixels(spec.column, 0, 1, col, 0, 1, HEIGHT)
+        val base = col * HEIGHT
+        for (r in 0 until HEIGHT) levels[base + r] = spec.levels[r].toByte()
     }
 
     @SuppressLint("MissingPermission")
@@ -91,7 +126,32 @@ class LiveEngine(private val context: Context) {
         val source = if (unprocessed) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
         val rates = intArrayOf(48000, 44100)
         var rec: AudioRecord? = null
-        for (r in rates) {
+        val projection = if (phoneSound) CaptureService.projection else null
+        if (phoneSound && projection == null) {
+            error = "Phone sound is not allowed yet: choose Phone sound again."
+            running = false
+            return
+        }
+        if (projection != null) for (r in rates) {
+            try {
+                val cfg = android.media.AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(android.media.AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(android.media.AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+                val min = AudioRecord.getMinBufferSize(r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                val a = AudioRecord.Builder()
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(r)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+                    .setBufferSizeInBytes(maxOf(min * 2, r / 5))
+                    .setAudioPlaybackCaptureConfig(cfg)
+                    .build()
+                if (a.state == AudioRecord.STATE_INITIALIZED) { rec = a; sampleRate = r; break }
+                a.release()
+            } catch (_: Exception) {
+            }
+        }
+        else for (r in rates) {
             val min = AudioRecord.getMinBufferSize(r, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) continue
             try {
@@ -102,7 +162,8 @@ class LiveEngine(private val context: Context) {
             }
         }
         if (rec == null) {
-            error = "The microphone could not be opened. Another app may be using it."
+            error = if (phoneSound) "The phone sound could not be opened. Choose Phone sound again."
+            else "The microphone could not be opened. Another app may be using it."
             running = false
             return
         }
@@ -110,12 +171,13 @@ class LiveEngine(private val context: Context) {
         val floats = FloatArray(shorts.size)
         val bytes = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         var spec = LiveSpectrum(options, sampleRate, HEIGHT)
+        shownOptions = options
         try {
             rec.startRecording()
             while (running) {
                 val got = rec.read(shorts, 0, shorts.size)
-                if (got <= 0) { if (got < 0) { error = "The microphone stopped (error $got)."; break }; continue }
-                if (optionsChanged) { optionsChanged = false; spec = LiveSpectrum(options, sampleRate, HEIGHT) }
+                if (got <= 0) { if (got < 0) { error = (if (phoneSound) "The phone sound stopped" else "The microphone stopped") + " (error $got)."; break }; continue }
+                if (optionsChanged) { optionsChanged = false; spec = LiveSpectrum(options, sampleRate, HEIGHT); shownOptions = options }
                 for (i in 0 until got) floats[i] = shorts[i] / 32768f
                 synchronized(recLock) {
                     recOut?.let { out ->
@@ -127,7 +189,7 @@ class LiveEngine(private val context: Context) {
                 }
                 spec.push(floats, got) {
                     val col = writeColumn
-                    bitmap.setPixels(spec.column, 0, 1, col, 0, 1, HEIGHT)
+                    store(spec, col)
                     writeColumn = (col + 1) % COLUMNS
                     peakHz = spec.peakHz
                     peakDb = spec.peakDb
@@ -136,7 +198,7 @@ class LiveEngine(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            error = "Microphone error: ${e.message}"
+            error = (if (phoneSound) "Phone sound error: " else "Microphone error: ") + e.message
         } finally {
             try { rec.stop() } catch (_: Exception) {}
             rec.release()

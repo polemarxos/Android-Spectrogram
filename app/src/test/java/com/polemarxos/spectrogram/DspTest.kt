@@ -137,6 +137,58 @@ class DspTest {
         assertEquals(ColorMaps.argb(0, 0, 0), ColorMaps.palette(ColorMap.Grayscale)[0])
     }
 
+    @Test fun resampleKeepsLengthRatio() {
+        val s = sine(440.0, 22050, 1.0)
+        val r = com.polemarxos.spectrogram.dsp.AudioTools.resample(s, 22050, 44100)
+        assertEquals(44100, r.size)
+        assertEquals(s[100], r[200], 1e-6f)
+    }
+
+    /** Hide in song: the result has the picture's length, the song is looped, and it never clips. */
+    @Test fun mixLoopsTheSongAndKeepsThePicture() {
+        val pic = sine(3000.0, 8000, 2.0, 0.9)
+        val song = sine(200.0, 8000, 0.5, 0.3)
+        val mixed = com.polemarxos.spectrogram.dsp.AudioTools.mixPictureIntoMusic(pic, song, 0.35)
+        assertEquals(pic.size, mixed.size)
+        assertTrue(mixed.all { abs(it) <= 0.9001f })
+        // Both tones are in the mix
+        val n = 4096; val fft = Fft(n)
+        val re = DoubleArray(n) { mixed[it + 6000].toDouble() * Fft.hann(n)[it] }; val im = DoubleArray(n)
+        fft.transform(re, im)
+        fun mag(f: Double) = (f * n / 8000).toInt().let { hypot(re[it], im[it]) }
+        assertTrue(mag(3000.0) > 50 * mag(1500.0))
+        assertTrue(mag(200.0) > 50 * mag(1500.0))
+    }
+
+    @Test fun axisTicks() {
+        assertEquals(listOf(100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0),
+            com.polemarxos.spectrogram.dsp.AxisTicks.frequencies(100.0, 12000.0, FreqScale.Log, 512))
+        val lin = com.polemarxos.spectrogram.dsp.AxisTicks.frequencies(0.0, 10000.0, FreqScale.Linear, 512)
+        assertEquals(0.0, lin.first(), 0.0); assertEquals(10000.0, lin.last(), 0.0)
+        assertEquals("12 kHz", com.polemarxos.spectrogram.dsp.AxisTicks.freqLabel(12000.0))
+        assertEquals("2:05", com.polemarxos.spectrogram.dsp.AxisTicks.timeLabel(125.0, 300.0))
+        assertEquals("1.5", com.polemarxos.spectrogram.dsp.AxisTicks.timeLabel(1.5, 10.0))
+        assertEquals(0.0, com.polemarxos.spectrogram.dsp.AxisTicks.times(10.0, 1024).first(), 0.0)
+    }
+
+    @Test fun liveLevelsMatchColumn() {
+        val spec = LiveSpectrum(LiveOptions(fftSize = 2048), 48000, 64)
+        val s = sine(1000.0, 48000, 0.2)
+        spec.push(s, s.size) {}
+        assertTrue(spec.levels.any { it > 200 })
+        val pal = ColorMaps.palette(ColorMap.Magma)
+        for (r in 0 until 64) assertEquals(pal[spec.levels[r]], spec.column[r])
+    }
+
+    @Test fun updateChecksumIsFound() {
+        val sums = "abc123  SHA256SUMS.txt\n0f9e8d7c  Spectrogram.apk\n"
+        assertEquals("0f9e8d7c", com.polemarxos.spectrogram.update.Updater.expectedSha256(sums, "Spectrogram.apk"))
+        assertEquals(null, com.polemarxos.spectrogram.update.Updater.expectedSha256(sums, "Other.apk"))
+        val f = java.io.File.createTempFile("sha", ".bin"); f.writeText("abc")
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", com.polemarxos.spectrogram.update.Updater.sha256(f))
+        f.delete()
+    }
+
     @Test fun versionsCompareNumerically() {
         assertTrue(Versions.isNewer("1.10.0", "1.9.9"))
         assertTrue(!Versions.isNewer("1.0.0", "1.0.0"))

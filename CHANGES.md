@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2.0
+- New: everything the Windows version has.
+- Live: choose Microphone or Phone sound (what other apps are playing). Save the live picture. Touching the picture now shows the level and how many seconds ago, not only the frequency.
+- Image → Sound: Hide in song. The picture is mixed into a song you choose, at the loudness you choose, stretched over the whole song or with the song looped or cut to fit. Choice of sample rate (22.05, 44.1 or 48 kHz).
+- Text → Sound: choice of font, size, bold and italic.
+- Sound → Image: save or share with frequency and time axes and a colour legend, as PNG or JPEG. Edit opens the spectrogram in the editor.
+- New Editor tab: paint and erase on a spectrogram or any picture, with undo, then send it to Image → Sound to hear it.
+- New Batch tab: turn a whole folder of pictures into WAV sounds, or of sounds into spectrogram pictures (axes optional).
+- Updates are checked with SHA-256 before they install.
+
 ## 1.1.0
 - Everything the app saves (recordings, sounds and spectrogram pictures) now goes to Download/Spectrogram instead of Music and Pictures. Files saved before stay where they are.
 

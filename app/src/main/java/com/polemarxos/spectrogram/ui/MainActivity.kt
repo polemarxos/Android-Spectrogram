@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.polemarxos.spectrogram.update.Updater
 
 class MainActivity : ComponentActivity() {
@@ -85,16 +88,25 @@ fun App(vm: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(when (vm.tab) { Tab.Live -> "Live spectrogram"; Tab.ImageToSound -> "Image → Sound"; Tab.SoundToImage -> "Sound → Image" }) },
+                title = { Text(when (vm.tab) {
+                    Tab.Live -> "Live spectrogram"; Tab.ImageToSound -> "Image → Sound"; Tab.SoundToImage -> "Sound → Image"
+                    Tab.Editor -> "Spectrogram editor"; Tab.Batch -> "Batch"
+                }) },
                 actions = { IconButton(onClick = { about = true }) { Icon(Icons.Filled.Info, "About") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             )
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(vm.tab == Tab.Live, { vm.tab = Tab.Live }, { Icon(Icons.Filled.Mic, null) }, label = { Text("Live") })
-                NavigationBarItem(vm.tab == Tab.ImageToSound, { vm.tab = Tab.ImageToSound }, { Icon(Icons.Filled.Image, null) }, label = { Text("Image → Sound") })
-                NavigationBarItem(vm.tab == Tab.SoundToImage, { vm.tab = Tab.SoundToImage }, { Icon(Icons.Filled.GraphicEq, null) }, label = { Text("Sound → Image") })
+                val items = listOf(
+                    Triple(Tab.Live, Icons.Filled.Mic, "Live"),
+                    Triple(Tab.ImageToSound, Icons.Filled.Image, "To sound"),
+                    Triple(Tab.SoundToImage, Icons.Filled.GraphicEq, "To image"),
+                    Triple(Tab.Editor, Icons.Filled.Brush, "Editor"),
+                    Triple(Tab.Batch, Icons.Filled.FolderCopy, "Batch"),
+                )
+                for ((t, icon, label) in items) NavigationBarItem(vm.tab == t, { vm.tab = t }, { Icon(icon, null) },
+                    label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)) })
             }
         },
         snackbarHost = { SnackbarHost(snack) },
@@ -104,6 +116,8 @@ fun App(vm: AppViewModel) {
                 Tab.Live -> LiveScreen(vm)
                 Tab.ImageToSound -> ImageToSoundScreen(vm)
                 Tab.SoundToImage -> SoundToImageScreen(vm)
+                Tab.Editor -> EditorScreen(vm)
+                Tab.Batch -> BatchScreen(vm)
             }
         }
     }
@@ -120,8 +134,9 @@ private fun AboutDialog(vm: AppViewModel, onClose: () -> Unit) {
         title = { Text("Spectrogram ${Updater.currentVersion}") },
         text = {
             Column {
-                Text("See sound and hear pictures. Live: a scrolling spectrogram of the microphone. Image → Sound: a picture becomes a sound " +
-                    "whose spectrogram shows the picture. Sound → Image: the spectrogram of any sound file.")
+                Text("See sound and hear pictures. Live: a scrolling spectrogram of the microphone or of the phone's sound. Image → Sound: a picture " +
+                    "becomes a sound whose spectrogram shows the picture, also hidden in a song. Sound → Image: the spectrogram of any sound file. " +
+                    "Editor: paint on a spectrogram. Batch: convert a whole folder.")
                 Spacer(Modifier.height(12.dp))
                 SwitchRow("Check for updates at start", null, vm.checkUpdates) { vm.setCheckUpdatesOption(it) }
                 TextButton(onClick = { vm.checkForUpdate(manual = true) }) { Text("Check for updates now") }

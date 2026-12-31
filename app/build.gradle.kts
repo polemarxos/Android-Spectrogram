@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "1.1.0"
-val appVersionCode = 10002
+val appVersion = "1.2.0"
+val appVersionCode = 10003
 
 android {
     namespace = "com.polemarxos.spectrogram"

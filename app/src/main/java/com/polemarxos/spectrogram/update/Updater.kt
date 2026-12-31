@@ -20,7 +20,7 @@ object Updater {
     const val REPO = "polemarxos/Android-Spectrogram"
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    data class Update(val version: String, val notes: String, val apkUrl: String, val size: Long)
+    data class Update(val version: String, val notes: String, val apkUrl: String, val size: Long, val sumsUrl: String? = null)
 
     private fun open(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
@@ -51,8 +51,13 @@ object Updater {
             else if (best == null && a.optString("name").endsWith(".apk", true)) best = a
         }
         best ?: return null
+        var sums: String? = null
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            if (a.optString("name").equals("SHA256SUMS.txt", true)) sums = a.optString("browser_download_url")
+        }
         val notes = o.optString("body").substringBefore("### ").trim().ifEmpty { "Bug fixes and improvements." }
-        return Update(o.optString("tag_name").removePrefix("v"), notes, best.optString("browser_download_url"), best.optLong("size"))
+        return Update(o.optString("tag_name").removePrefix("v"), notes, best.optString("browser_download_url"), best.optLong("size"), sums)
     }
 
     suspend fun download(context: Context, u: Update, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
@@ -86,12 +91,42 @@ object Updater {
             c.disconnect()
         }
         if (u.size > 0 && part.length() != u.size) { part.delete(); throw RuntimeException("The download was incomplete, please try again") }
+        // Same check as the Windows app: the file must match the release's SHA-256 list.
+        u.sumsUrl?.let { url ->
+            val expected = expectedSha256(fetchText(url), u.apkUrl.substringAfterLast('/'))
+            if (expected != null && !expected.equals(sha256(part), true)) {
+                part.delete(); throw RuntimeException("The download is damaged (SHA-256 does not match), please try again")
+            }
+        }
         @Suppress("DEPRECATION")
         val info = context.packageManager.getPackageArchiveInfo(part.absolutePath, 0)
         if (info?.packageName != context.packageName) { part.delete(); throw RuntimeException("The downloaded file is not a Spectrogram APK") }
         val apk = File(dir, "Spectrogram-${u.version}.apk")
         part.renameTo(apk)
         apk
+    }
+
+    private fun fetchText(url: String): String {
+        var u = url
+        var c = open(u)
+        var redirects = 0
+        while (c.responseCode in 300..399 && redirects++ < 5) { u = c.getHeaderField("Location"); c.disconnect(); c = open(u) }
+        try {
+            if (c.responseCode != 200) throw RuntimeException("Could not read the checksums (${c.responseCode})")
+            return c.inputStream.bufferedReader().readText()
+        } finally { c.disconnect() }
+    }
+
+    /** The hash for [fileName] in a `sha256sum` list ("<hash>  <name>"). */
+    fun expectedSha256(sums: String, fileName: String): String? = sums.lines().firstNotNullOfOrNull { line ->
+        val parts = line.trim().split(Regex("\\s+"), limit = 2)
+        if (parts.size == 2 && parts[1].trimStart('*').equals(fileName, true)) parts[0] else null
+    }
+
+    fun sha256(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun canInstall(context: Context) = context.packageManager.canRequestPackageInstalls()
